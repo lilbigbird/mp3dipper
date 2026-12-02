@@ -4,6 +4,7 @@
   const status = document.getElementById("status");
   const hero = document.getElementById("hero");
   const stage = document.getElementById("stage");
+  const cover = document.getElementById("cover");
   const queueWrap = document.getElementById("queue-wrap");
   const dock = document.getElementById("dock");
   const kicker = document.getElementById("kicker");
@@ -30,7 +31,8 @@
   let arming = false;
   let clearTimer = 0;
   let statusTimer = 0;
-  let artworkUrl = "";
+  const artQueue = [];
+  let readingArt = false;
   const probeQueue = [];
   let probing = false;
 
@@ -145,6 +147,8 @@
     else setKicker("Paused");
 
     document.title = track ? `${track.title} · mp3dipper` : "mp3dipper";
+    cover.src = (shown && shown.artUrl) || placeholderUrl;
+    cover.alt = shown ? `${shown.title} artwork` : "";
     paintTransport();
     paintProgress();
     renderQueue();
@@ -166,6 +170,11 @@
       grip.addEventListener("pointerdown", (event) => startDrag(event, row));
       grip.addEventListener("click", (event) => event.stopPropagation());
 
+      const thumb = document.createElement("img");
+      thumb.className = "thumb";
+      thumb.alt = "";
+      thumb.src = track.artUrl || placeholderUrl;
+
       const main = document.createElement("button");
       main.type = "button";
       main.className = "row-main";
@@ -186,7 +195,7 @@
         iconButton("remove", "Remove from queue", track.id, false)
       );
 
-      row.append(grip, main, actions);
+      row.append(grip, thumb, main, actions);
       queueEl.append(row);
     });
   }
@@ -320,6 +329,7 @@
       };
       queue.push(track);
       queueProbe(track);
+      queueArt(track, file);
       added += 1;
     });
     if (currentIndex < 0 && added > 0) loadTrack(0, false);
@@ -349,7 +359,7 @@
     if (index < 0) return;
     const wasCurrent = index === currentIndex;
     const wasPlaying = !player.paused && !player.ended;
-    URL.revokeObjectURL(queue[index].url);
+    releaseTrack(queue[index]);
     queue.splice(index, 1);
     disarmClear();
     if (!queue.length) {
@@ -366,8 +376,13 @@
     bindSession();
   }
 
+  function releaseTrack(track) {
+    URL.revokeObjectURL(track.url);
+    if (track.artUrl) URL.revokeObjectURL(track.artUrl);
+  }
+
   function clearAll() {
-    queue.forEach((track) => URL.revokeObjectURL(track.url));
+    queue.forEach(releaseTrack);
     queue.splice(0, queue.length);
     disarmClear();
     stopHard();
@@ -561,42 +576,227 @@
     probe.src = track.url;
   }
 
-  function ensureArtwork() {
-    if (artworkUrl) return artworkUrl;
-    const canvas = document.createElement("canvas");
-    canvas.width = 512;
-    canvas.height = 512;
-    const ctx = canvas.getContext("2d");
-    ctx.fillStyle = "#14120e";
-    ctx.fillRect(0, 0, 512, 512);
-    ctx.strokeStyle = "#f0a202";
-    ctx.fillStyle = "#f0a202";
-    ctx.lineWidth = 10;
-    ctx.lineJoin = "round";
-    ctx.lineCap = "round";
-    const points = [
-      [430, 90],
-      [340, 150],
-      [250, 200],
-      [170, 180],
-      [100, 270],
-      [180, 330],
-      [250, 230],
-    ];
+  function roundedRect(ctx, size, radius) {
     ctx.beginPath();
-    points.forEach(([x, y], index) => {
-      if (index === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+    ctx.moveTo(radius, 0);
+    ctx.arcTo(size, 0, size, size, radius);
+    ctx.arcTo(size, size, 0, size, radius);
+    ctx.arcTo(0, size, 0, 0, radius);
+    ctx.arcTo(0, 0, size, 0, radius);
+    ctx.closePath();
+  }
+
+  function makePlaceholder() {
+    const size = 512;
+    const canvas = document.createElement("canvas");
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    roundedRect(ctx, size, 108);
+    const wash = ctx.createLinearGradient(0, 0, size, size);
+    wash.addColorStop(0, "#f4f4f8");
+    wash.addColorStop(1, "#d5d5dc");
+    ctx.fillStyle = wash;
+    ctx.fill();
+    ctx.save();
+    ctx.translate(size / 2 + 6, size / 2 + 8);
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.ellipse(-22, 86, 58, 40, -0.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(26, -132, 20, 232);
+    ctx.beginPath();
+    ctx.moveTo(46, -132);
+    ctx.bezierCurveTo(138, -118, 150, -18, 52, 8);
+    ctx.lineTo(52, 36);
+    ctx.bezierCurveTo(132, 12, 124, -78, 46, -88);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    return canvas.toDataURL("image/png");
+  }
+
+  const placeholderUrl = makePlaceholder();
+
+  function latin(bytes, start, length) {
+    let text = "";
+    const end = Math.min(bytes.length, start + length);
+    for (let i = start; i < end; i += 1) text += String.fromCharCode(bytes[i]);
+    return text;
+  }
+
+  function u32(bytes, offset) {
+    return ((bytes[offset] << 24) | (bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3]) >>> 0;
+  }
+
+  function synchsafe(bytes, offset) {
+    return ((bytes[offset] & 0x7f) << 21) | ((bytes[offset + 1] & 0x7f) << 14) | ((bytes[offset + 2] & 0x7f) << 7) | (bytes[offset + 3] & 0x7f);
+  }
+
+  function imageBlob(bytes) {
+    if (!bytes || bytes.length < 16) return null;
+    let type = "image/jpeg";
+    if (bytes[0] === 0x89 && bytes[1] === 0x50) type = "image/png";
+    else if (bytes[0] === 0x47 && bytes[1] === 0x49) type = "image/gif";
+    else if (bytes[0] === 0x52 && bytes[1] === 0x49) type = "image/webp";
+    return new Blob([bytes], { type });
+  }
+
+  function decodePicture(pic, v22) {
+    let index = 0;
+    const encoding = pic[index];
+    index += 1;
+    if (v22) index += 3;
+    else {
+      while (index < pic.length && pic[index] !== 0) index += 1;
+      index += 1;
+    }
+    index += 1;
+    if (encoding === 1 || encoding === 2) {
+      while (index + 1 < pic.length && !(pic[index] === 0 && pic[index + 1] === 0)) index += 2;
+      index += 2;
+    } else {
+      while (index < pic.length && pic[index] !== 0) index += 1;
+      index += 1;
+    }
+    return imageBlob(pic.subarray(index));
+  }
+
+  async function readMp3Cover(file) {
+    const head = new Uint8Array(await file.slice(0, 10).arrayBuffer());
+    if (head.length < 10 || latin(head, 0, 3) !== "ID3") return null;
+    const version = head[3];
+    if (version < 2 || version > 4) return null;
+    const tag = new Uint8Array(await file.slice(10, 10 + synchsafe(head, 6)).arrayBuffer());
+    let offset = 0;
+    const headerSize = version === 2 ? 6 : 10;
+    while (offset + headerSize <= tag.length) {
+      const id = latin(tag, offset, version === 2 ? 3 : 4);
+      if (!id || id.charCodeAt(0) === 0) break;
+      const frameSize = version === 2
+        ? (tag[offset + 3] << 16) | (tag[offset + 4] << 8) | tag[offset + 5]
+        : version === 4
+          ? synchsafe(tag, offset + 4)
+          : u32(tag, offset + 4);
+      const start = offset + headerSize;
+      const end = start + frameSize;
+      if (frameSize <= 0 || end > tag.length) break;
+      if (id === "APIC" || id === "PIC") return decodePicture(tag.subarray(start, end), id === "PIC");
+      offset = end;
+    }
+    return null;
+  }
+
+  async function readAtom(file, offset) {
+    if (offset + 8 > file.size) return null;
+    const bytes = new Uint8Array(await file.slice(offset, Math.min(file.size, offset + 16)).arrayBuffer());
+    if (bytes.length < 8) return null;
+    let size = u32(bytes, 0);
+    const type = latin(bytes, 4, 4);
+    let header = 8;
+    if (size === 1 && bytes.length >= 16) {
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+      size = Number(view.getBigUint64(8));
+      header = 16;
+    } else if (size === 0) size = file.size - offset;
+    if (!Number.isFinite(size) || size < header) return null;
+    return { type, size, header };
+  }
+
+  async function findCovr(file, start, end) {
+    let offset = start;
+    while (offset + 8 <= end) {
+      const atom = await readAtom(file, offset);
+      if (!atom || offset + atom.size > file.size) break;
+      const content = offset + atom.header;
+      const next = offset + atom.size;
+      if (atom.type === "covr") return { start: content, end: next };
+      if (atom.type === "moov" || atom.type === "udta" || atom.type === "ilst") {
+        const found = await findCovr(file, content, next);
+        if (found) return found;
+      } else if (atom.type === "meta") {
+        const found = await findCovr(file, content + 4, next);
+        if (found) return found;
+      }
+      offset = next;
+    }
+    return null;
+  }
+
+  async function readM4aCover(file) {
+    const covr = await findCovr(file, 0, file.size);
+    if (!covr) return null;
+    const bytes = new Uint8Array(await file.slice(covr.start, covr.end).arrayBuffer());
+    let offset = 0;
+    while (offset + 16 <= bytes.length) {
+      const size = u32(bytes, offset);
+      const type = latin(bytes, offset + 4, 4);
+      if (size < 16 || offset + size > bytes.length) break;
+      if (type === "data") return imageBlob(bytes.subarray(offset + 16, offset + size));
+      offset += size;
+    }
+    return imageBlob(bytes);
+  }
+
+  async function readCover(file) {
+    const name = file.name.toLowerCase();
+    try {
+      if (name.endsWith(".m4a") || name.endsWith(".mp4") || /mp4|m4a/.test(file.type)) return await readM4aCover(file);
+      return await readMp3Cover(file);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function queueArt(track, file) {
+    artQueue.push({ track, file });
+    drainArt();
+  }
+
+  function drainArt() {
+    if (readingArt) return;
+    const job = artQueue.shift();
+    if (!job) return;
+    readingArt = true;
+    readCover(job.file).then((blob) => {
+      if (blob && queue.includes(job.track)) adoptArt(job.track, blob);
+    }).catch(() => {}).finally(() => {
+      readingArt = false;
+      drainArt();
     });
-    ctx.lineTo(points[3][0], points[3][1]);
-    ctx.stroke();
-    points.forEach(([x, y]) => {
-      ctx.beginPath();
-      ctx.arc(x, y, 14, 0, Math.PI * 2);
-      ctx.fill();
-    });
-    artworkUrl = canvas.toDataURL("image/png");
-    return artworkUrl;
+  }
+
+  function adoptArt(track, blob) {
+    track.artUrl = URL.createObjectURL(blob);
+    const image = new Image();
+    image.onload = () => {
+      if (!queue.includes(track)) return;
+      const canvas = document.createElement("canvas");
+      const size = 512;
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      const scale = Math.max(size / image.width, size / image.height);
+      const width = image.width * scale;
+      const height = image.height * scale;
+      ctx.drawImage(image, (size - width) / 2, (size - height) / 2, width, height);
+      track.sessionArt = canvas.toDataURL("image/jpeg", 0.82);
+      paintArt(track);
+      if (current() === track) bindSession();
+    };
+    image.src = track.artUrl;
+    paintArt(track);
+  }
+
+  function paintArt(track) {
+    const src = track.artUrl || placeholderUrl;
+    const thumb = queueEl.querySelector(`[data-id="${CSS.escape(track.id)}"] .thumb`);
+    if (thumb) thumb.src = src;
+    const shown = current() || queue[0];
+    if (shown === track) {
+      cover.src = src;
+      cover.alt = `${track.title} artwork`;
+    }
   }
 
   function bindSession() {
@@ -604,13 +804,13 @@
     const track = current();
     const session = navigator.mediaSession;
     if (track) {
-      const art = ensureArtwork();
+      const art = track.sessionArt || placeholderUrl;
       try {
         session.metadata = new MediaMetadata({
           title: track.title,
           artist: "mp3dipper",
           album: `${currentIndex + 1} of ${queue.length}`,
-          artwork: art ? [{ src: art, sizes: "512x512", type: "image/png" }] : [],
+          artwork: [{ src: art, sizes: "512x512", type: art.startsWith("data:image/jpeg") ? "image/jpeg" : "image/png" }],
         });
       } catch (_) {
         session.metadata = new MediaMetadata({
@@ -748,7 +948,7 @@
   });
 
   window.addEventListener("pagehide", () => {
-    queue.forEach((track) => URL.revokeObjectURL(track.url));
+    queue.forEach(releaseTrack);
   });
 
   render();
