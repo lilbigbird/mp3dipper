@@ -28,6 +28,7 @@
   let handoffLock = false;
   let ignoreSeek = false;
   let scrubbing = false;
+  let started = false;
   let clearTimer = 0;
   let statusTimer = 0;
   let artworkUrl = "";
@@ -136,17 +137,16 @@
     const shown = track || queue[0];
     title.textContent = shown ? shown.title : "Nothing queued";
     if (!has) setKicker("Ready");
-    else if (handoffLock) setKicker("Playing");
-    else if (currentIndex < 0) setKicker("Ready");
+    else if (handoffLock || (!player.paused && !player.ended)) setKicker("Playing");
     else if (player.ended) setKicker("Ended");
-    else if (player.paused) setKicker("Paused");
-    else setKicker("Playing");
+    else if (!started) setKicker("Ready");
+    else setKicker("Paused");
 
     document.title = track ? `${track.title} · mp3dipper` : "mp3dipper";
     paintTransport();
     paintProgress();
     renderQueue();
-    if (currentIndex >= 0 && !player.paused) bindSession();
+    if (currentIndex >= 0) bindSession();
   }
 
   function renderQueue() {
@@ -155,6 +155,7 @@
       const row = document.createElement("li");
       row.className = "row" + (index === currentIndex ? " is-current" : "");
       row.dataset.id = track.id;
+      if (index === currentIndex) row.setAttribute("aria-current", "true");
 
       const grip = document.createElement("button");
       grip.type = "button";
@@ -219,40 +220,47 @@
     event.preventDefault();
     event.stopPropagation();
     row.classList.add("is-dragging");
-    row.setPointerCapture?.(event.pointerId);
     const pointerId = event.pointerId;
+    try {
+      row.setPointerCapture(pointerId);
+    } catch (_) {}
+    row.style.pointerEvents = "none";
+    let done = false;
 
     function move(ev) {
       if (ev.pointerId !== pointerId) return;
-      const previous = document.body.style.overflow;
-      document.body.dataset.overflow = document.body.dataset.overflow || previous;
-      document.body.style.overflow = "hidden";
-      const edge = 80;
-      if (ev.clientY < edge) window.scrollBy(0, -14);
-      else if (ev.clientY > window.innerHeight - edge) window.scrollBy(0, 14);
-      const hit = document.elementFromPoint(ev.clientX, ev.clientY);
-      const over = hit && hit.closest(".row");
-      if (!over || over === row || !queueEl.contains(over)) return;
+      if (ev.clientY < 72) window.scrollBy(0, -12);
+      else if (ev.clientY > window.innerHeight - 96) window.scrollBy(0, 12);
+      let over = null;
+      for (const other of queueEl.children) {
+        if (other === row) continue;
+        const box = other.getBoundingClientRect();
+        if (ev.clientY >= box.top && ev.clientY <= box.bottom) {
+          over = other;
+          break;
+        }
+      }
+      if (!over) return;
       const box = over.getBoundingClientRect();
       const before = ev.clientY < box.top + box.height / 2;
       queueEl.insertBefore(row, before ? over : over.nextSibling);
     }
 
     function end(ev) {
-      if (ev.pointerId !== pointerId) return;
+      if (done || ev.pointerId !== pointerId) return;
+      done = true;
+      row.style.pointerEvents = "";
       row.classList.remove("is-dragging");
-      document.body.style.overflow = document.body.dataset.overflow || "";
-      delete document.body.dataset.overflow;
       row.removeEventListener("pointermove", move);
-      row.removeEventListener("pointerup", end);
-      row.removeEventListener("pointercancel", end);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
       const ids = [...queueEl.querySelectorAll(".row")].map((item) => item.dataset.id);
       commitOrder(ids);
     }
 
     row.addEventListener("pointermove", move);
-    row.addEventListener("pointerup", end);
-    row.addEventListener("pointercancel", end);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
   }
 
   function commitOrder(ids) {
@@ -271,21 +279,12 @@
     const index = queue.findIndex((track) => track.id === trackId);
     const target = index + direction;
     if (index < 0 || target < 0 || target >= queue.length) return;
+    const currentId = current()?.id || null;
     const [item] = queue.splice(index, 1);
     queue.splice(target, 0, item);
-    const currentId = player.src ? currentIdAfterMove(index, target) : null;
-    if (currentIndex >= 0) {
-      if (currentIndex === index) currentIndex = target;
-      else if (currentIndex === target) currentIndex = index;
-    }
-    void currentId;
+    if (currentId) currentIndex = queue.findIndex((track) => track.id === currentId);
     syncLoop();
     render();
-    bindSession();
-  }
-
-  function currentIdAfterMove() {
-    return null;
   }
 
   function onRow(trackId) {
@@ -330,8 +329,11 @@
       queueProbe(track);
       added += 1;
     });
-    syncLoop();
-    render();
+    if (currentIndex < 0 && added > 0) loadTrack(0, false);
+    else {
+      syncLoop();
+      render();
+    }
     if (added || bad || dropped) flash(describeAdd(added, bad, dropped));
   }
 
@@ -367,7 +369,6 @@
     disarmClear();
     if (!queue.length) {
       stopHard();
-      flash("Queue cleared.");
       return;
     }
     if (wasCurrent) {
@@ -395,6 +396,7 @@
     player.load();
     currentIndex = -1;
     lastTime = 0;
+    started = false;
     handoffLock = false;
     document.title = "mp3dipper";
     if ("mediaSession" in navigator) {
@@ -414,12 +416,14 @@
     player.pause();
     syncLoop();
     player.src = track.url;
-    render();
-    bindSession();
     if (!autoplay) {
       handoffLock = false;
+      ignoreSeek = false;
+      render();
       return;
     }
+    render();
+    bindSession();
     const pending = player.play();
     if (pending) {
       pending.catch(() => {
@@ -431,6 +435,27 @@
     } else {
       handoffLock = false;
     }
+  }
+
+  function atEndOfTrack() {
+    const dur = player.duration;
+    return (
+      player.ended ||
+      (Number.isFinite(dur) && dur > 0 && player.currentTime >= dur - 0.05)
+    );
+  }
+
+  function resumeCurrent() {
+    if (atEndOfTrack() && currentIndex < queue.length - 1) {
+      loadTrack(currentIndex + 1, true);
+      return;
+    }
+    if (atEndOfTrack()) {
+      ignoreSeek = true;
+      player.currentTime = 0;
+    }
+    const pending = player.play();
+    if (pending) pending.catch(() => flash("Tap play to keep going."));
   }
 
   function togglePlay() {
@@ -446,20 +471,7 @@
       player.pause();
       return;
     }
-    const dur = player.duration;
-    const atEnd =
-      player.ended ||
-      (Number.isFinite(dur) && dur > 0 && player.currentTime >= dur - 0.05);
-    if (atEnd && currentIndex < queue.length - 1) {
-      loadTrack(currentIndex + 1, true);
-      return;
-    }
-    if (atEnd) {
-      ignoreSeek = true;
-      player.currentTime = 0;
-    }
-    const pending = player.play();
-    if (pending) pending.catch(() => flash("Tap play to keep going."));
+    resumeCurrent();
   }
 
   function skip(direction) {
@@ -492,7 +504,24 @@
   }
 
   function noteTime(time) {
-    if (isLoopWrap(lastTime, time)) {
+    if (handoffLock) return;
+    const playing = !player.paused && !player.ended;
+    const hasNext = currentIndex >= 0 && currentIndex < queue.length - 1;
+    const dur = player.duration;
+    if (
+      playing &&
+      hasNext &&
+      !handoffLock &&
+      !ignoreSeek &&
+      Number.isFinite(dur) &&
+      time > 0.25 &&
+      dur - time < 0.15 &&
+      dur - time >= 0
+    ) {
+      loadTrack(currentIndex + 1, true);
+      return;
+    }
+    if (playing && isLoopWrap(lastTime, time)) {
       loadTrack(currentIndex + 1, true);
       return;
     }
@@ -512,6 +541,7 @@
     probing = true;
     const probe = new Audio();
     probe.preload = "metadata";
+    probe.muted = true;
     const finish = () => {
       probe.removeAttribute("src");
       probe.load();
@@ -581,18 +611,23 @@
     const session = navigator.mediaSession;
     if (track) {
       const art = ensureArtwork();
-      session.metadata = new MediaMetadata({
-        title: track.title,
-        artist: "mp3dipper",
-        album: `${currentIndex + 1} of ${queue.length}`,
-        artwork: art ? [{ src: art, sizes: "512x512", type: "image/png" }] : [],
-      });
+      try {
+        session.metadata = new MediaMetadata({
+          title: track.title,
+          artist: "mp3dipper",
+          album: `${currentIndex + 1} of ${queue.length}`,
+          artwork: art ? [{ src: art, sizes: "512x512", type: "image/png" }] : [],
+        });
+      } catch (_) {
+        session.metadata = new MediaMetadata({
+          title: track.title,
+          artist: "mp3dipper",
+          album: `${currentIndex + 1} of ${queue.length}`,
+        });
+      }
     }
     session.playbackState = player.paused ? "paused" : "playing";
-    setHandler(session, "play", () => {
-      const pending = player.play();
-      if (pending) pending.catch(() => {});
-    });
+    setHandler(session, "play", () => resumeCurrent());
     setHandler(session, "pause", () => player.pause());
     setHandler(session, "previoustrack", () => skip(-1));
     setHandler(session, "nexttrack", () => skip(1));
@@ -647,7 +682,7 @@
     if (!queue.length) return;
     if (!clearBtn.classList.contains("is-armed")) {
       clearBtn.classList.add("is-armed");
-      clearBtn.textContent = "Clear everything?";
+      clearBtn.textContent = "Confirm";
       clearTimer = window.setTimeout(disarmClear, 2500);
       return;
     }
@@ -673,15 +708,25 @@
   player.addEventListener("playing", () => {
     handoffLock = false;
     ignoreSeek = false;
+    started = true;
+    lastTime = player.currentTime || 0;
     render();
     bindSession();
+  });
+  player.addEventListener("error", () => {
+    if (!player.getAttribute("src") || currentIndex < 0) return;
+    const track = current();
+    flash(track ? `Couldn't play ${track.title}.` : "Couldn't play that file.");
   });
   player.addEventListener("pause", () => {
     if (handoffLock) return;
     render();
     bindSession();
   });
-  player.addEventListener("loadedmetadata", paintProgress);
+  player.addEventListener("loadedmetadata", () => {
+    lastTime = player.currentTime || 0;
+    paintProgress();
+  });
 
   scrubber.addEventListener("pointerdown", () => {
     scrubbing = true;

@@ -49,10 +49,21 @@ button {
   pointer-events: none;
 }
 
+.picker {
+  position: fixed;
+  left: -1200px;
+  top: 0;
+  width: 240px;
+  height: 80px;
+  opacity: 0.01;
+}
+
 .app {
   width: min(100%, 34rem);
   margin: 0 auto;
   min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
   padding: calc(18px + env(safe-area-inset-top)) 18px 28px;
 }
 
@@ -276,7 +287,10 @@ button {
 
 .is-playing .icon-pause { display: block; }
 
-.queue-wrap { margin-top: 26px; }
+.queue-wrap {
+  margin-top: 26px;
+  flex: 1 0 auto;
+}
 
 .queue-head h2 {
   margin: 0;
@@ -304,6 +318,7 @@ button {
   border-radius: 16px;
   background: rgba(246, 241, 231, 0.03);
   border: 1px solid transparent;
+  user-select: none;
 }
 
 .row.is-current {
@@ -373,6 +388,7 @@ button {
 .dock {
   position: sticky;
   bottom: 0;
+  margin-top: auto;
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 10px 12px;
