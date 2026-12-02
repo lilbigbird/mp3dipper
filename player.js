@@ -35,6 +35,9 @@
   let readingArt = false;
   const probeQueue = [];
   let probing = false;
+  let editingId = null;
+  let renameDraft = "";
+  let suppressRenameBlur = false;
 
   player.playsInline = true;
   // A natural "ended" closes the iOS audio session, and a locked phone will not
@@ -156,6 +159,7 @@
   }
 
   function renderQueue() {
+    suppressRenameBlur = true;
     queueEl.replaceChildren();
     queue.forEach((track, index) => {
       const row = document.createElement("li");
@@ -175,17 +179,36 @@
       thumb.alt = "";
       thumb.src = track.artUrl || placeholderUrl;
 
-      const main = document.createElement("button");
-      main.type = "button";
+      const main = document.createElement("div");
       main.className = "row-main";
-      const strong = document.createElement("strong");
-      strong.textContent = track.title;
-      const meta = document.createElement("span");
-      meta.className = "meta";
+      const nameLine = document.createElement("div");
+      nameLine.className = "name-line";
+      if (editingId === track.id) {
+        nameLine.append(renameField(track));
+      } else {
+        const playName = document.createElement("button");
+        playName.type = "button";
+        playName.className = "play-hit";
+        const strong = document.createElement("strong");
+        strong.textContent = track.title;
+        playName.append(strong);
+        playName.addEventListener("click", () => onRow(track.id));
+
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.className = "rename-btn";
+        edit.setAttribute("aria-label", `Rename ${track.title}`);
+        edit.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17.2V21h3.8L19.1 8.7l-3.8-3.8L3 17.2zM17.2 3.1l3.7 3.7-1.5 1.5-3.7-3.7 1.5-1.5z"/></svg>';
+        edit.addEventListener("click", () => beginRename(track.id));
+        nameLine.append(playName, edit);
+      }
+      const meta = document.createElement("button");
+      meta.type = "button";
+      meta.className = "play-hit meta";
       const dur = track.duration ? fmt(track.duration) : "";
       meta.textContent = dur ? `${index + 1} · ${dur}` : `${index + 1}`;
-      main.append(strong, meta);
-      main.addEventListener("click", () => onRow(track.id));
+      meta.addEventListener("click", () => onRow(track.id));
+      main.append(nameLine, meta);
 
       const actions = document.createElement("div");
       actions.className = "row-actions";
@@ -198,6 +221,58 @@
       row.append(grip, thumb, main, actions);
       queueEl.append(row);
     });
+    suppressRenameBlur = false;
+  }
+
+  function renameField(track) {
+    const input = document.createElement("input");
+    input.type = "text";
+    input.className = "rename";
+    input.value = renameDraft;
+    input.maxLength = 80;
+    input.enterKeyHint = "done";
+    input.setAttribute("aria-label", "Song name");
+    input.addEventListener("input", () => {
+      renameDraft = input.value;
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") {
+        event.preventDefault();
+        input.blur();
+      } else if (event.key === "Escape") {
+        event.preventDefault();
+        editingId = null;
+        renameDraft = "";
+        renderQueue();
+      }
+    });
+    input.addEventListener("blur", () => {
+      if (suppressRenameBlur || editingId !== track.id) return;
+      finishRename();
+    });
+    return input;
+  }
+
+  function beginRename(trackId) {
+    if (editingId && editingId !== trackId) finishRename();
+    const track = queue.find((item) => item.id === trackId);
+    if (!track) return;
+    editingId = track.id;
+    renameDraft = track.title;
+    renderQueue();
+    const input = queueEl.querySelector(".rename");
+    if (!input) return;
+    input.focus();
+    input.select();
+  }
+
+  function finishRename() {
+    const track = queue.find((item) => item.id === editingId);
+    const next = renameDraft.trim();
+    editingId = null;
+    renameDraft = "";
+    if (track && next) track.title = next;
+    render();
   }
 
   function iconButton(action, label, idValue, disabled) {
