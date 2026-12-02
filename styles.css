@@ -576,22 +576,13 @@ button {
 }
 
 .colophon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
   padding: 16px 0 calc(12px + env(safe-area-inset-bottom));
   color: var(--muted);
   font-size: 0.78rem;
+  text-align: center;
 }
 
 .colophon p { margin: 0; }
-
-.copy-mark {
-  width: 15px;
-  height: 15px;
-  flex: none;
-}
 
 @media (prefers-reduced-motion: reduce) {
   * { scroll-behavior: auto !important; }
