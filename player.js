@@ -1,6 +1,4 @@
 (() => {
-  const MAX = 20;
-
   const player = document.getElementById("player");
   const count = document.getElementById("count");
   const status = document.getElementById("status");
@@ -29,6 +27,7 @@
   let ignoreSeek = false;
   let scrubbing = false;
   let started = false;
+  let arming = false;
   let clearTimer = 0;
   let statusTimer = 0;
   let artworkUrl = "";
@@ -104,7 +103,7 @@
     playBtn.classList.toggle("is-playing", playing);
     playBtn.setAttribute("aria-label", playing ? "Pause" : "Play");
     prevBtn.disabled = queue.length === 0;
-    nextBtn.disabled = queue.length === 0;
+    nextBtn.disabled = queue.length === 0 || (currentIndex >= 0 && currentIndex >= queue.length - 1);
   }
 
   function paintProgress() {
@@ -126,19 +125,22 @@
 
   function render() {
     const has = queue.length > 0;
+    document.querySelector(".app").classList.toggle("is-empty", !has);
     hero.hidden = has;
+    count.hidden = !has;
     stage.hidden = !has;
     queueWrap.hidden = !has;
     dock.hidden = !has;
-    count.textContent = `${queue.length} / ${MAX}`;
+    count.textContent = queue.length === 1 ? "1 song" : `${queue.length} songs`;
     clearBtn.disabled = !has;
 
     const track = current();
     const shown = track || queue[0];
     title.textContent = shown ? shown.title : "Nothing queued";
+    const ended = !handoffLock && started && (player.ended || atEndOfTrack());
     if (!has) setKicker("Ready");
-    else if (handoffLock || (!player.paused && !player.ended)) setKicker("Playing");
-    else if (player.ended) setKicker("Ended");
+    else if (!ended && (handoffLock || (!player.paused && !player.ended))) setKicker("Playing");
+    else if (ended) setKicker("Ended");
     else if (!started) setKicker("Ready");
     else setKicker("Paused");
 
@@ -298,10 +300,6 @@
   }
 
   function openPicker() {
-    if (queue.length >= MAX) {
-      flash("The queue is full at 20. Remove a song to add another.");
-      return;
-    }
     picker.click();
   }
 
@@ -309,14 +307,9 @@
     const incoming = [...fileList];
     let added = 0;
     let bad = 0;
-    let dropped = 0;
     incoming.forEach((file) => {
       if (!isAudio(file)) {
         bad += 1;
-        return;
-      }
-      if (queue.length >= MAX) {
-        dropped += 1;
         return;
       }
       const track = {
@@ -334,11 +327,10 @@
       syncLoop();
       render();
     }
-    if (added || bad || dropped) flash(describeAdd(added, bad, dropped));
+    if (added || bad) flash(describeAdd(added, bad));
   }
 
-  function describeAdd(added, bad, dropped) {
-    if (!added && dropped && !bad) return "The queue is full at 20.";
+  function describeAdd(added, bad) {
     if (!added && bad) return "Those files need to be mp3 or m4a.";
     const parts = [];
     parts.push(added === 1 ? "Added 1 song." : `Added ${added} songs.`);
@@ -347,13 +339,6 @@
         bad === 1
           ? "Left out 1 file that was not mp3 or m4a."
           : `Left out ${bad} files that were not mp3 or m4a.`
-      );
-    }
-    if (dropped) {
-      parts.push(
-        dropped === 1
-          ? "Left out 1 song past the cap of 20."
-          : `Left out ${dropped} songs past the cap of 20.`
       );
     }
     return parts.join(" ");
@@ -397,6 +382,7 @@
     currentIndex = -1;
     lastTime = 0;
     started = false;
+    arming = false;
     handoffLock = false;
     document.title = "mp3dipper";
     if ("mediaSession" in navigator) {
@@ -412,6 +398,7 @@
     currentIndex = index;
     handoffLock = true;
     ignoreSeek = true;
+    arming = true;
     lastTime = 0;
     player.pause();
     syncLoop();
@@ -439,10 +426,8 @@
 
   function atEndOfTrack() {
     const dur = player.duration;
-    return (
-      player.ended ||
-      (Number.isFinite(dur) && dur > 0 && player.currentTime >= dur - 0.05)
-    );
+    if (Number.isFinite(dur) && dur > 0) return player.currentTime >= dur - 0.05;
+    return player.ended;
   }
 
   function resumeCurrent() {
@@ -505,6 +490,15 @@
 
   function noteTime(time) {
     if (handoffLock) return;
+    if (arming) {
+      const previous = lastTime;
+      lastTime = time;
+      paintProgress();
+      const normalStart = time < 2;
+      const normalCrawl = previous > 0.2 && time > previous && time - previous < 5;
+      if (!player.paused && (normalStart || normalCrawl)) arming = false;
+      return;
+    }
     const playing = !player.paused && !player.ended;
     const hasNext = currentIndex >= 0 && currentIndex < queue.length - 1;
     const dur = player.duration;

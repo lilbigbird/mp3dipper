@@ -12,7 +12,7 @@
 <body>
   <audio id="player" class="sink" playsinline webkit-playsinline preload="auto"></audio>
 
-  <div class="app">
+  <div class="app is-empty">
     <header class="top">
       <div class="brand">
         <svg class="mark" viewBox="0 0 72 48" aria-hidden="true">
@@ -29,19 +29,41 @@
         </svg>
         <div>
           <p class="word">mp3dipper</p>
-          <p class="tag">a pocket queue</p>
         </div>
       </div>
-      <p class="count" id="count">0 / 20</p>
+      <p class="count" id="count" hidden>0 songs</p>
     </header>
 
     <p class="status" id="status" role="status" hidden></p>
 
     <section class="hero" id="hero">
-      <h1>Dip in a stack of songs.</h1>
-      <p>Pick them once. They play in order, including with the phone locked. Close this tab and the queue is gone.</p>
-      <button type="button" class="dip" id="dip">Dip in</button>
-      <p class="fine">mp3 and m4a. 20 songs at a time.</p>
+      <svg class="constellation" viewBox="0 0 260 150" aria-hidden="true">
+        <g class="dust" fill="currentColor">
+          <circle cx="18" cy="28" r="1.2"/>
+          <circle cx="64" cy="16" r="1"/>
+          <circle cx="128" cy="10" r="1.5"/>
+          <circle cx="196" cy="24" r="1.1"/>
+          <circle cx="242" cy="18" r="1.3"/>
+          <circle cx="28" cy="118" r="1"/>
+          <circle cx="168" cy="136" r="1.2"/>
+          <circle cx="236" cy="108" r="1.1"/>
+          <circle cx="104" cy="132" r="0.9"/>
+        </g>
+        <polyline points="214,28 166,50 118,70 76,60 42,98 84,122 118,82 76,60" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>
+        <g fill="currentColor">
+          <circle cx="214" cy="28" r="3.2"/>
+          <circle cx="166" cy="50" r="3.2"/>
+          <circle cx="118" cy="70" r="3.2"/>
+          <circle cx="76" cy="60" r="3.2"/>
+          <circle cx="42" cy="98" r="3.2"/>
+          <circle cx="84" cy="122" r="3.2"/>
+          <circle cx="118" cy="82" r="3.2"/>
+        </g>
+      </svg>
+      <h1>Line up<br>the songs.</h1>
+      <p class="lead"><span class="wow">Unlimited queue.</span> They play in order, even with the phone locked.</p>
+      <button type="button" class="dip" id="dip">Choose songs</button>
+      <p class="fine">mp3 and m4a. Close the tab and the queue is gone.</p>
     </section>
 
     <section class="stage" id="stage" hidden>
