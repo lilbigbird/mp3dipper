@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14120e">
+  <meta name="robots" content="noindex">
+  <title>mp3dipper</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <audio id="player" class="sink" playsinline webkit-playsinline preload="auto"></audio>
+
+  <div class="app">
+    <header class="top">
+      <div class="brand">
+        <svg class="mark" viewBox="0 0 72 48" aria-hidden="true">
+          <polyline points="62,8 48,15 34,21 22,18 12,30 24,37 34,25 22,18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" stroke-linecap="round"/>
+          <g fill="currentColor">
+            <circle cx="62" cy="8" r="2.3"/>
+            <circle cx="48" cy="15" r="2.3"/>
+            <circle cx="34" cy="21" r="2.3"/>
+            <circle cx="22" cy="18" r="2.3"/>
+            <circle cx="12" cy="30" r="2.3"/>
+            <circle cx="24" cy="37" r="2.3"/>
+            <circle cx="34" cy="25" r="2.3"/>
+          </g>
+        </svg>
+        <div>
+          <p class="word">mp3dipper</p>
+          <p class="tag">a pocket queue</p>
+        </div>
+      </div>
+      <p class="count" id="count">0 / 20</p>
+    </header>
+
+    <p class="status" id="status" role="status" hidden></p>
+
+    <section class="hero" id="hero">
+      <h1>Dip in a stack of songs.</h1>
+      <p>Pick them once. They play in order, including with the phone locked. Close this tab and the queue is gone.</p>
+      <button type="button" class="dip" id="dip">Dip in</button>
+      <p class="fine">mp3 and m4a. 20 songs at a time.</p>
+    </section>
+
+    <section class="stage" id="stage" hidden>
+      <p class="kicker" id="kicker">Ready</p>
+      <h1 class="title" id="title">Nothing queued</h1>
+      <div class="times">
+        <span id="elapsed">0:00</span>
+        <span id="total">0:00</span>
+      </div>
+      <input class="scrubber" id="scrubber" type="range" min="0" max="0" value="0" step="0.1" disabled aria-label="Song position">
+      <div class="transport">
+        <button type="button" class="step" id="prev" aria-label="Previous song">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 6h2v12H7zM18.5 6.8v10.4L10 12z"/></svg>
+        </button>
+        <button type="button" class="play" id="play" aria-label="Play">
+          <svg class="icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>
+          <svg class="icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z"/></svg>
+        </button>
+        <button type="button" class="step" id="next" aria-label="Next song">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6h2v12h-2zM5.5 6.8L14 12 5.5 17.2z"/></svg>
+        </button>
+      </div>
+    </section>
+
+    <section class="queue-wrap" id="queue-wrap" hidden>
+      <div class="queue-head">
+        <h2>Queue</h2>
+        <p>Drag the handle, or nudge a song up and down.</p>
+      </div>
+      <ol class="queue" id="queue"></ol>
+    </section>
+
+    <div class="dock" id="dock" hidden>
+      <button type="button" class="add" id="add">Add songs</button>
+      <button type="button" class="clear" id="clear">Clear</button>
+      <p class="fine">Leave this tab open while you listen. Closing it clears the queue.</p>
+    </div>
+  </div>
+
+  <input id="picker" type="file" accept=".mp3,.m4a,audio/mpeg,audio/mp4,audio/x-m4a,audio/aac" multiple hidden>
+
+  <script src="player.js" defer></script>
+</body>
+</html>
