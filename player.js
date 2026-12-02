@@ -184,6 +184,7 @@
       const nameLine = document.createElement("div");
       nameLine.className = "name-line";
       if (editingId === track.id) {
+        nameLine.classList.add("is-editing");
         nameLine.append(renameField(track));
       } else {
         const playName = document.createElement("button");
@@ -193,27 +194,22 @@
         strong.textContent = track.title;
         playName.append(strong);
         playName.addEventListener("click", () => onRow(track.id));
-        nameLine.append(playName);
-      }
-      const metaLine = document.createElement("div");
-      metaLine.className = "meta-line";
-      const meta = document.createElement("button");
-      meta.type = "button";
-      meta.className = "play-hit meta";
-      const dur = track.duration ? fmt(track.duration) : "";
-      meta.textContent = dur ? `${index + 1} · ${dur}` : `${index + 1}`;
-      meta.addEventListener("click", () => onRow(track.id));
-      metaLine.append(meta);
-      if (editingId !== track.id) {
+
         const edit = document.createElement("button");
         edit.type = "button";
         edit.className = "rename-btn";
         edit.setAttribute("aria-label", `Rename ${track.title}`);
         edit.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 17.2V21h3.8L19.1 8.7l-3.8-3.8L3 17.2zM17.2 3.1l3.7 3.7-1.5 1.5-3.7-3.7 1.5-1.5z"/></svg>';
         edit.addEventListener("click", () => beginRename(track.id));
-        metaLine.append(edit);
+        nameLine.append(playName, edit);
       }
-      main.append(nameLine, metaLine);
+      const meta = document.createElement("button");
+      meta.type = "button";
+      meta.className = "play-hit meta";
+      const dur = track.duration ? fmt(track.duration) : "";
+      meta.textContent = dur ? `${index + 1} · ${dur}` : `${index + 1}`;
+      meta.addEventListener("click", () => onRow(track.id));
+      main.append(nameLine, meta);
 
       const actions = document.createElement("div");
       actions.className = "row-actions";

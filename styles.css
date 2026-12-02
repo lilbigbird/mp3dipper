@@ -443,17 +443,17 @@ button {
   min-width: 0;
 }
 
-.name-line,
-.meta-line {
-  display: flex;
+.name-line {
+  display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 1px;
+  max-width: 100%;
   min-width: 0;
 }
 
-.meta-line {
-  justify-content: space-between;
-  margin-top: 1px;
+.name-line.is-editing {
+  display: flex;
+  width: 100%;
 }
 
 .play-hit {
@@ -466,18 +466,20 @@ button {
   border: 0;
 }
 
-.name-line .play-hit,
-.meta-line .play-hit {
-  flex: 1;
+.name-line .play-hit {
+  flex: 0 1 auto;
   width: auto;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .rename-btn {
   flex: none;
-  width: 28px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   display: grid;
   place-items: center;
+  margin-right: -4px;
   border: 0;
   border-radius: 7px;
   color: var(--muted);
@@ -520,6 +522,7 @@ button {
 }
 
 .meta {
+  margin-top: 3px;
   color: var(--muted);
   font-size: 0.8rem;
   font-variant-numeric: tabular-nums;
